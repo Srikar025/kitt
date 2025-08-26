@@ -1,93 +1,155 @@
-# KitchenTalk-rec
+# 🍳 Kitchen Talk Recorder
 
+A Streamlit application for recording and transcribing Telugu cooking recipes using AI-powered speech recognition and summarization.
 
+## ✨ Features
 
-## Getting started
+- **🎤 Audio Upload**: Support for multiple audio formats (WAV, MP3, M4A, FLAC)
+- **🗣️ Telugu Transcription**: Powered by Hugging Face Whisper models optimized for Telugu language
+- **📝 AI Summarization**: Automatic recipe summarization using Google Gemini AI
+- **🔄 Fallback Processing**: Multiple transcription methods for better reliability
+- **💾 Data Export**: Save transcriptions and metadata to CSV format
+- **🎨 User-Friendly UI**: Clean, intuitive interface with progress tracking
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## 🚀 Quick Start
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+### 1. Install Dependencies
 
-## Add your files
+```bash
+pip install -r requirements.txt
+```
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+### 2. Get API Keys
+
+- **Hugging Face API Key** (Required):
+  - Visit [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)
+  - Create a new token
+  - Copy the token (starts with `hf_`)
+
+- **Google Gemini API Key** (Optional, for enhanced features):
+  - Visit [makersuite.google.com/app/apikey](https://makersuite.google.com/app/apikey)
+  - Create a new API key
+  - Copy the key
+
+### 3. Run the App
+
+```bash
+streamlit run app.py
+```
+
+The app will open in your browser at `http://localhost:8501`
+
+## 📱 How to Use
+
+### Step 1: Configure API Keys
+1. Enter your Hugging Face API key in the sidebar
+2. (Optional) Enter your Gemini API key for enhanced features
+
+### Step 2: Upload Audio
+1. Click "Choose an audio file" 
+2. Select your Telugu recipe recording
+3. Supported formats: WAV, MP3, M4A, FLAC
+
+### Step 3: Process Audio
+1. The app will automatically transcribe your audio
+2. If Gemini is available, it will enhance the transcription
+3. A summary will be generated automatically
+
+### Step 4: Review & Submit
+1. Review the transcription and summary
+2. Fill in recipe metadata (name, category, etc.)
+3. Click "Submit Recipe Data" to save
+
+## 🔧 Technical Details
+
+### Transcription Models
+- **Primary**: OpenAI Whisper Large V3 (optimized for Telugu)
+- **Fallback**: OpenAI Whisper Base (if primary fails)
+- **Language**: Automatically detects and processes Telugu (`te`)
+
+### AI Enhancement
+- **Gemini 2.0 Flash**: For transcription cleanup and summarization
+- **Fallback**: Simple text processing if Gemini unavailable
+
+### Error Handling
+- Automatic fallback to alternative models
+- Clear error messages and troubleshooting tips
+- Progress tracking throughout the process
+
+## 📁 File Structure
 
 ```
-cd existing_repo
-git remote add origin https://code.swecha.org/soai2025/techleads/soai-techlead-hackathon/kitchentalk-rec.git
-git branch -M main
-git push -uf origin main
+kitchen-talk-recorder/
+├── app.py                 # Main application
+├── requirements.txt       # Python dependencies
+├── test_setup.py         # Setup verification script
+├── data/                 # Data storage
+│   └── recordings/       # Uploaded audio files
+└── utils/                # Utility functions
 ```
 
-## Integrate with your tools
+## 🐛 Troubleshooting
 
-- [ ] [Set up project integrations](https://code.swecha.org/soai2025/techleads/soai-techlead-hackathon/kitchentalk-rec/-/settings/integrations)
+### Common Issues
 
-## Collaborate with your team
+1. **"Invalid API key format"**
+   - Ensure your Hugging Face API key starts with `hf_`
+   - Get a new key from [huggingface.co](https://huggingface.co)
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+2. **Transcription fails**
+   - Check your internet connection
+   - Verify API key is valid
+   - Try with a different audio file
+   - Ensure clear Telugu speech
 
-## Test and Deploy
+3. **Poor transcription quality**
+   - Speak clearly in Telugu
+   - Reduce background noise
+   - Use good quality audio
+   - Avoid rapid speech
 
-Use the built-in continuous integration in GitLab.
+### Testing Setup
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+Run the test script to verify your installation:
 
-***
+```bash
+python test_setup.py
+```
 
-# Editing this README
+## 🌟 Tips for Better Results
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+- **Audio Quality**: Use clear, high-quality recordings
+- **Language**: Speak in standard Telugu
+- **Environment**: Minimize background noise
+- **Pacing**: Speak at normal speed, not too fast
+- **Content**: Focus on recipe ingredients and steps
 
-## Suggestions for a good README
+## 📊 Supported Audio Formats
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+- **WAV**: Best quality, larger file size
+- **MP3**: Good balance of quality and size
+- **M4A**: Apple devices, good compression
+- **FLAC**: Lossless compression
 
-## Name
-Choose a self-explaining name for your project.
+## 🤝 Contributing
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+Feel free to contribute improvements:
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes
+4. Submit a pull request
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+## 📄 License
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+This project is licensed under the MIT License - see the LICENSE file for details.
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+## 🙏 Acknowledgments
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+- **Hugging Face**: For providing the Whisper models
+- **Google**: For Gemini AI capabilities
+- **Streamlit**: For the amazing web app framework
+- **Telugu Community**: For preserving cooking traditions
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+---
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+**Happy Cooking! 🍳✨**
