@@ -1,0 +1,8 @@
+streamlit
+vosk
+streamlit-webrtc
+soundfile
+av
+numpy
+scipy
+pandas
