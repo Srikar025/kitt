@@ -2,15 +2,16 @@ stages:
   - lock
 
 uv_lock:
-  image:
-    name: ghcr.io/astral-sh/uv:latest
-    entrypoint: [""]
+  image: python:3.11-slim
   stage: lock
   before_script:
-    - pwd
-    - ls -la
-    - cat pyproject.toml
+    - "echo 'CI: workdir $(pwd)'"
+    - "ls -la"
+    - "echo 'pyproject present?'"
+    - "test -f pyproject.toml && echo 'pyproject.toml found' || echo 'pyproject.toml NOT found'"
+    - "cat pyproject.toml || true"
   script:
+    - export PATH="/root/.cargo/bin:$PATH"
     - uv --version
     - uv lock
   artifacts:
