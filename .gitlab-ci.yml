@@ -7,12 +7,12 @@ uv_lock:
   before_script:
     - apt-get update && apt-get install -y curl
     - curl -LsSf https://astral.sh/uv/install.sh | sh
-    - export PATH="/root/.cargo/bin:$PATH"
+    - export PATH="/root/.local/bin:$PATH"
     - pwd
     - ls -la
     - cat pyproject.toml
   script:
-    - export PATH="/root/.cargo/bin:$PATH"
+    - export PATH="/root/.local/bin:$PATH"
     - uv --version
     - uv lock
   artifacts:
