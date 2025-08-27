@@ -1,4 +1,5 @@
-stages: [lock]
+stages:
+  - lock
 
 uv_lock:
   image: ghcr.io/astral-sh/uv:latest
