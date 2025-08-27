@@ -4,14 +4,12 @@ stages:
 uv_lock:
   image:
     name: ghcr.io/astral-sh/uv:latest
-    entrypoint: [""]     # <<-- IMPORTANT: override image ENTRYPOINT so shell runs
+    entrypoint: [""]
   stage: lock
   before_script:
-    - echo "CI: workdir $(pwd)"
+    - pwd
     - ls -la
-    - echo "pyproject present?"
-    - test -f pyproject.toml && echo "pyproject.toml found" || echo "pyproject.toml NOT found"
-    - cat pyproject.toml || true
+    - cat pyproject.toml
   script:
     - uv --version
     - uv lock
