@@ -1,0 +1,15 @@
+stages: [lock]
+
+uv_lock:
+  image: ghcr.io/astral-sh/uv:latest
+  stage: lock
+  script:
+    - uv --version
+    - uv lock
+  artifacts:
+    name: "uv-lock-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - uv.lock
+    expire_in: 1 week
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "web"'
