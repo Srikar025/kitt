@@ -5,11 +5,12 @@ uv_lock:
   image: python:3.11-slim
   stage: lock
   before_script:
-    - "echo 'CI: workdir $(pwd)'"
-    - "ls -la"
-    - "echo 'pyproject present?'"
-    - "test -f pyproject.toml && echo 'pyproject.toml found' || echo 'pyproject.toml NOT found'"
-    - "cat pyproject.toml || true"
+    - apt-get update && apt-get install -y curl
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="/root/.cargo/bin:$PATH"
+    - pwd
+    - ls -la
+    - cat pyproject.toml
   script:
     - export PATH="/root/.cargo/bin:$PATH"
     - uv --version
