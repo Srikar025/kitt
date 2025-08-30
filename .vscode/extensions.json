@@ -1,6 +1,6 @@
 {
   "recommendations": [
     "ms-python.python",
-    "charliermarsh.ruff"   // Ruff linter
+    "charliermarsh.ruff"
   ]
 }
