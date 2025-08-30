@@ -1,19 +1,20 @@
 [project]
 name = "kitchentalk-rec"
 version = "0.1.0"
-description = "Streamlit app for Telugu voice-to-text recipe recording using Whisper."
+description = "Streamlit app for Telugu voice-to-text recipe recording with Swecha Corpus API integration."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "AGPL-3.0-only" }
 authors = [{ name = "soai2025 team" }]
 
-# Add/adjust dependencies to match your codebase
+# Dependencies updated for API integration
 dependencies = [
   "streamlit>=1.34",
   "soundfile",
   "pydub",
-  # "torch"            # uncomment if you use local whisper
-  # "openai-whisper"   # or appropriate ASR lib
+  "requests",
+  "python-dotenv",
+  "streamlit-webrtc"
 ]
 
 [tool.uv]
