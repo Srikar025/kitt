@@ -1,48 +1,11 @@
 GNU AFFERO GENERAL PUBLIC LICENSE
-                       Version 3, 19 November 2007
+Version 3, 19 November 2007
 
- Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
- Everyone is permitted to copy and distribute verbatim copies
- of this license document, but changing it is not allowed.
+Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
 
-                            Preamble
+Everyone is permitted to copy and distribute verbatim copies of this license document, but changing it is not allowed.
 
- The GNU Affero General Public License is a free, copyleft license for
- software and other kinds of works, specifically designed to ensure
- cooperation with the community in the case of network server software.
-
- (Full preamble omitted for brevity — see full license at https://www.gnu.org/licenses/agpl-3.0.html)
-
-  TERMS AND CONDITIONS
-
- 0. Definitions.
-
- “This License” refers to version 3 of the GNU Affero General Public License.
-
- “Copyright” also means copyright-like laws that apply to other kinds of
- works, such as semiconductor masks.
-
- “The Program” refers to any copyrightable work licensed under this
- License. Each licensee is addressed as “you”. “Licensees” and
- “recipients” may be individuals or organizations.
-
- “Modify” means to copy from or adapt all or part of the work in a fashion
- requiring copyright permission, other than the making of an exact copy.
- The resulting work is called a “modified version” of the earlier work or
- a work “based on” the earlier work.
-
- “Source Code” means the preferred form of the work for making modifications
- to it. “Object code” means any non-source form of a work.
-
- “Standard Interface” means an interface that either is an official
- standard defined by a recognized standards body, or, in the case of
- interfaces specified for a particular programming language, one that
- is widely used among developers working in that language.
-
- “Corresponding Source” means all the source code needed to generate,
- install, and (for an executable work) run the object code and to modify
- the work, including scripts to control those activities.
 
  “User” means anyone who interacts with the program over a network.
 
-[Full license text continues — see official AGPLv3 here: https://www.gnu.org/licenses/agpl-3.0.txt]
+[Full license text continues — see official AGPLv3 here: https://www.gnu.org/licenses/agpl-3.0.txt?utm_source=chatgpt.com]
