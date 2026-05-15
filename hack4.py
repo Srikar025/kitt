@@ -1,30 +1,15 @@
 """
-Kitchen Talk Recorder - Telugu Recipe Recording with Swecha Corpus API
----------------------------------------------------------------------
-Features:
-1) User authentication (login/signup) with OTP support
-2) Live microphone transcription using streamlit-webrtc
-3) Upload audio files for proc    # User info in sidebar
-    with st.sidebar:
-        if st.session_state.user_profile and isinstance(st.session_state.user_profile, dict):
-            user_name = st.session_state.user_profile.get('name', st.session_state.user_profile.get('phone_number', 'User'))
-            st.success(f"👋 Welcome, {user_name}!")
-        elif st.session_state.authenticated:
-            st.success("👋 Welcome, User!")
-
-        st.info("🔗 Connected to Swecha Corpus API")4) Submit recordings to Swecha Corpus API backend
-5) Download recorder for browser-based recording
-
-Prerequisites:
-    pip install -r requirements.txt
-
-Setup:
-    1. Copy .env.example to .env and configure API_BASE_URL
-    2. Run: streamlit run hack4.py
+Kitchen Talk Recorder - Telugu Recipe Recording (Local Mode)
+------------------------------------------------------------
+Fully local app - no login, no API, no failures.
+Records audio, accepts transcription, and saves everything
+(WAV + metadata JSON) to an output folder on disk.
 """
 
 import os
+import json
 from datetime import datetime
+from pathlib import Path
 
 import streamlit as st
 import numpy as np
@@ -33,371 +18,158 @@ import soundfile as sf
 try:
     from streamlit_webrtc import webrtc_streamer, WebRtcMode
     import av
-
     WEBRTC_AVAILABLE = True
 except ImportError:
     WEBRTC_AVAILABLE = False
 
-# Local imports
-from config.settings import PAGE_TITLE, PAGE_ICON, LAYOUT, SAMPLE_RATE
+from config.settings import PAGE_TITLE, PAGE_ICON, SAMPLE_RATE
 from utils.helpers import (
-    initialize_session_state,
     validate_audio_file,
     save_uploaded_file,
-    cleanup_temp_file,
     format_file_size,
-    validate_form_data,
     generate_upload_id,
-    calculate_chunks,
 )
-from utils.api_client import SwechaAPIClient
+
+# ─── Output folder ────────────────────────────────────────────────────────────
+OUTPUT_DIR = Path("recordings")
+OUTPUT_DIR.mkdir(exist_ok=True)
 
 
-def show_login_page():
-    """Show login page with phone and password options."""
-    st.title("🔐 Login to Kitchen Talk Recorder")
-    
-    # Get API client from session state
-    api_client = st.session_state.api_client
+# ─── Session state ────────────────────────────────────────────────────────────
 
-    tab1, tab2 = st.tabs(["📱 Phone Login", "🔑 Password Login"])
-
-    with tab1:
-        st.subheader("Login with Phone Number")
-
-        col1, col2 = st.columns([3, 1])
-        with col1:
-            phone = st.text_input(
-                "Phone Number", placeholder="+91XXXXXXXXXX", key="login_phone"
-            )
-        with col2:
-            send_otp = st.button(
-                "Send OTP", disabled=len(phone) < 10, key="login_send_otp"
-            )
-
-        if send_otp and phone:
-            with st.spinner("Sending OTP..."):
-                success, message = api_client.send_otp_login(phone)
-                if success:
-                    st.success(message)
-                    st.session_state.phone_for_otp = phone
-                else:
-                    st.error(message)
-
-        if "phone_for_otp" in st.session_state:
-            st.info(f"OTP sent to {st.session_state.phone_for_otp}")
-
-            col1, col2 = st.columns([3, 1])
-            with col1:
-                otp = st.text_input("Enter OTP", max_chars=6, key="login_otp")
-            with col2:
-                verify_otp = st.button(
-                    "Verify OTP", disabled=len(otp) != 6, key="login_verify_otp"
-                )
-
-            if verify_otp and otp:
-                with st.spinner("Verifying OTP..."):
-                    success, message = api_client.verify_otp_login(
-                        st.session_state.phone_for_otp, otp
-                    )
-                    if success:
-                        st.success(message)
-                        st.session_state.authenticated = True
-                        
-                        # Get user profile
-                        profile_success, profile_data = api_client.get_user_profile()
-                        st.session_state.user_profile = profile_data if profile_success else None
-                        
-                        del st.session_state.phone_for_otp
-                        st.rerun()
-                    else:
-                        st.error(message)
-
-            if st.button("🔄 Resend OTP", key="login_resend_otp"):
-                success, message = api_client.send_otp_login(
-                    st.session_state.phone_for_otp
-                )
-                if success:
-                    st.success("OTP resent successfully")
-                else:
-                    st.error(message)
-
-    with tab2:
-        st.subheader("Login with Username/Password")
-
-        username = st.text_input("Username", key="login_username")
-        password = st.text_input("Password", type="password", key="login_password")
-
-        if st.button(
-            "🔑 Login", disabled=not username or not password, key="login_submit"
-        ):
-            with st.spinner("Logging in..."):
-                success, message = api_client.login(username, password)
-                if success:
-                    st.success(message)
-                    st.session_state.authenticated = True
-                    
-                    # Get user profile
-                    profile_success, profile_data = api_client.get_user_profile()
-                    st.session_state.user_profile = profile_data if profile_success else None
-                    
-                    st.rerun()
-                else:
-                    st.error(message)
+def init_state():
+    defaults = {
+        "transcribed_text": "",
+        "live_audio_path": None,
+        "saved_recordings": [],
+    }
+    for k, v in defaults.items():
+        if k not in st.session_state:
+            st.session_state[k] = v
 
 
-def show_signup_page():
-    """Show signup page with phone OTP verification."""
-    st.title("📝 Create Account")
-    
-    # Get API client from session state
-    api_client = st.session_state.api_client
+# ─── Save recording locally ───────────────────────────────────────────────────
 
-    st.subheader("Sign up with Phone Number")
-
-    col1, col2 = st.columns([3, 1])
-    with col1:
-        phone = st.text_input(
-            "Phone Number", placeholder="+91XXXXXXXXXX", key="signup_phone"
-        )
-    with col2:
-        send_otp = st.button(
-            "Send OTP", disabled=len(phone) < 10, key="signup_send_otp"
-        )
-
-    if send_otp and phone:
-        with st.spinner("Sending OTP..."):
-            success, message = api_client.send_otp_signup(phone)
-            if success:
-                st.success(message)
-                st.session_state.signup_phone = phone
-            else:
-                st.error(message)
-
-    if "signup_phone" in st.session_state:
-        st.info(f"OTP sent to {st.session_state.signup_phone}")
-
-        name = st.text_input(
-            "Full Name", placeholder="Your full name", key="signup_name"
-        )
-        email = st.text_input(
-            "Email (optional)", placeholder="your.email@example.com", key="signup_email"
-        )
-
-        col1, col2 = st.columns([3, 1])
-        with col1:
-            otp = st.text_input("Enter OTP", max_chars=6, key="signup_otp")
-        with col2:
-            verify_otp = st.button(
-                "Create Account",
-                disabled=len(otp) != 6 or not name,
-                key="signup_verify_otp",
-            )
-
-        if verify_otp and otp and name:
-            with st.spinner("Creating account..."):
-                success, message = api_client.verify_otp_signup(
-                    st.session_state.signup_phone, otp, name, email or None
-                )
-                if success:
-                    st.success(message)
-                    st.session_state.authenticated = True
-                    
-                    # Get user profile
-                    profile_success, profile_data = api_client.get_user_profile()
-                    st.session_state.user_profile = profile_data if profile_success else None
-                    
-                    del st.session_state.signup_phone
-                    st.rerun()
-                else:
-                    st.error(message)
-
-        if st.button("🔄 Resend OTP", key="signup_resend_otp"):
-            success, message = api_client.send_otp_signup(st.session_state.signup_phone)
-            if success:
-                st.success("OTP resent successfully")
-            else:
-                st.error(message)
-
-
-def show_auth_pages():
-    """Show authentication pages (login/signup)."""
-    st.markdown("## Welcome to Kitchen Talk Recorder")
-    st.markdown("Please login or create an account to start recording Telugu recipes.")
-
-    tab1, tab2 = st.tabs(["🔐 Login", "📝 Sign Up"])
-
-    with tab1:
-        show_login_page()
-
-    with tab2:
-        show_signup_page()
-
-
-def upload_audio_file(file_path: str, metadata: dict) -> tuple[bool, str]:
-    """
-    Upload audio file to API in chunks.
-
-    Args:
-        file_path: Path to the audio file
-        metadata: Metadata for the recording
-
-    Returns:
-        Tuple[bool, str]: (success, message)
-    """
-    # Get API client from session state
-    api_client = st.session_state.api_client
-    
+def save_recording_locally(
+    audio_path: str,
+    recipe_name: str,
+    contributor_name: str,
+    transcribed_text: str,
+    recipe_instructions: str,
+    audio_source: str,
+) -> tuple[bool, str]:
+    """Copy audio + write metadata JSON into OUTPUT_DIR."""
     try:
-        # Get file size and calculate chunks
-        file_size = os.path.getsize(file_path)
-        total_chunks = calculate_chunks(file_size)
-        upload_id = generate_upload_id()
+        uid = generate_upload_id()[:8]
+        ts  = datetime.now().strftime("%Y%m%d_%H%M%S")
+        stem = f"{ts}_{uid}"
 
-        st.info(f"Uploading file in {total_chunks} chunks...")
+        # Destination audio file
+        ext = Path(audio_path).suffix or ".wav"
+        dest_audio = OUTPUT_DIR / f"{stem}{ext}"
+        dest_meta  = OUTPUT_DIR / f"{stem}.json"
 
-        # Create progress bar
-        progress_bar = st.progress(0)
-        status_text = st.empty()
+        # Copy audio
+        with open(audio_path, "rb") as src, open(dest_audio, "wb") as dst:
+            dst.write(src.read())
 
-        # Upload chunks
-        for chunk_index in range(total_chunks):
-            status_text.text(f"Uploading chunk {chunk_index + 1}/{total_chunks}...")
+        # Write metadata
+        meta = {
+            "recipe_name":        recipe_name,
+            "contributor_name":   contributor_name,
+            "transcribed_text":   transcribed_text,
+            "recipe_instructions": recipe_instructions,
+            "language":           "telugu",
+            "audio_source":       audio_source,
+            "timestamp":          datetime.now().isoformat(),
+            "audio_file":         str(dest_audio),
+        }
+        dest_meta.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
-            success, message = api_client.upload_file_chunk(
-                file_path, chunk_index, total_chunks, upload_id
-            )
-
-            if not success:
-                progress_bar.empty()
-                status_text.empty()
-                return False, f"Failed to upload chunk {chunk_index + 1}: {message}"
-
-            progress_bar.progress((chunk_index + 1) / total_chunks)
-
-        progress_bar.empty()
-        status_text.text("Finalizing upload...")
-
-        # Add total_chunks to metadata for finalization
-        final_metadata = metadata.copy()
-        final_metadata["total_chunks"] = total_chunks
-
-        # Finalize upload
-        success, message = api_client.finalize_record_upload(
-            upload_id=upload_id,
-            recipe_name=metadata["recipe_name"],
-            contributor_name=metadata["contributor_name"],
-            transcribed_text=metadata["transcribed_text"],
-            recipe_instructions=metadata.get("recipe_instructions"),
-            language="telugu",
-            metadata=final_metadata,
-        )
-
-        status_text.empty()
-        return success, message
-
+        return True, str(dest_audio)
     except Exception as e:
-        return False, f"Upload error: {str(e)}"
+        return False, str(e)
 
 
-def show_main_app():
-    """Show the main application interface."""
-    # Get API client from session state
-    api_client = st.session_state.api_client
-    
-    st.title("🎙️ Kitchen Talk Recorder (Telugu)")
-    st.markdown(
-        "Record or upload your recipe narration in **Telugu** and contribute to the Swecha Corpus."
-    )
+# ─── Sidebar ──────────────────────────────────────────────────────────────────
 
-    # User info in sidebar
+def render_sidebar():
     with st.sidebar:
-        if st.session_state.user_profile:
-            st.success(
-                f"👋 Welcome, {st.session_state.user_profile.get('name', 'User')}!"
-            )
-
-        st.info("� Connected to Swecha Corpus API")
-
-        if st.button("🚪 Logout", key="main_logout"):
-            api_client.logout()
-            st.session_state.authenticated = False
-            st.session_state.user_profile = None
-            # Clear other session state
-            for key in [
-                "transcribed_text",
-                "live_text",
-                "live_partial",
-                "live_audio_path",
-            ]:
-                if key in st.session_state:
-                    del st.session_state[key]
-            st.rerun()
-
-        st.divider()
-
-        st.header("Recipe Metadata")
-        recipe_name = st.text_input(
-            "Recipe Name", placeholder="e.g., పులిహోర / Pulihora", key="main_recipe_name"
+        st.header("📝 Recipe Details")
+        st.text_input(
+            "Recipe Name *",
+            placeholder="e.g., పులిహోర / Pulihora",
+            key="main_recipe_name",
         )
-        contributor_name = st.text_input(
-            "Your Name",
-            value=(st.session_state.user_profile.get("name", "") 
-                   if st.session_state.user_profile and isinstance(st.session_state.user_profile, dict)
-                   else ""),
+        st.text_input(
+            "Your Name *",
+            placeholder="e.g., Lakshmi Devi",
             key="main_contributor_name",
         )
-        recipe_instructions = st.text_area(
+        st.text_area(
             "Recipe Instructions (optional)",
             height=120,
-            placeholder="Cooking steps...",
+            placeholder="Step-by-step cooking instructions…",
             key="main_recipe_instructions",
         )
+        st.caption("Fields marked * are required to save.")
+        st.divider()
+        st.info(f"📁 Recordings saved to:\n`{OUTPUT_DIR.resolve()}`")
 
-    # Audio Processor for live mode
+        # Show saved recordings list
+        saved = sorted(OUTPUT_DIR.glob("*.json"), reverse=True)
+        if saved:
+            st.markdown(f"**{len(saved)} recording(s) saved**")
+            for jf in saved[:5]:
+                try:
+                    d = json.loads(jf.read_text(encoding="utf-8"))
+                    st.markdown(f"- 🎙️ {d.get('recipe_name','—')} *(by {d.get('contributor_name','—')})*")
+                except Exception:
+                    pass
+            if len(saved) > 5:
+                st.caption(f"…and {len(saved)-5} more")
+
+
+# ─── Main UI ──────────────────────────────────────────────────────────────────
+
+def show_main_app():
+    st.title("🎙️ Kitchen Talk Recorder (Telugu)")
+    st.markdown(
+        "Record your recipe narration in **Telugu** and save it locally on your computer."
+    )
+    st.success(f"✅ Local mode — recordings saved to `{OUTPUT_DIR.resolve()}`")
+
+    # ── Audio processor for WebRTC ────────────────────────────────────────────
     if WEBRTC_AVAILABLE:
-
         class LiveAudioProcessor:
             def __init__(self) -> None:
-                self.final_text = ""
-                self.partial_text = ""
                 self.collected_int16 = []
 
             def recv_audio(self, frame: av.AudioFrame) -> av.AudioFrame:
-                # Convert to mono float32
                 audio = frame.to_ndarray().astype("float32")
                 if audio.ndim > 1:
                     audio = audio.mean(axis=0)
-
-                # Resample to 16kHz if needed
                 from_sr = frame.sample_rate or 48000
                 if from_sr != SAMPLE_RATE:
-                    # Simple resampling
                     ratio = SAMPLE_RATE / float(from_sr)
-                    new_length = int(len(audio) * ratio)
-                    indices = (np.arange(new_length) / ratio).astype(int)
-                    indices = np.clip(indices, 0, len(audio) - 1)
-                    audio = audio[indices]
-
-                # Convert to int16 and collect
-                audio_int16 = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
-                self.collected_int16.append(audio_int16)
-
-                # Note: In a real implementation, you would send this to a transcription service
-                # For now, we're just collecting the audio
-
+                    new_len = int(len(audio) * ratio)
+                    idx = np.clip(
+                        (np.arange(new_len) / ratio).astype(int), 0, len(audio) - 1
+                    )
+                    audio = audio[idx]
+                self.collected_int16.append(
+                    (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
+                )
                 return frame
     else:
         LiveAudioProcessor = None
 
-    # Section A: Live Recording
-    st.header("A) Live Recording")
-    st.caption("Record directly from your microphone")
+    # ── Section A: Live Mic ───────────────────────────────────────────────────
+    st.header("A) Live Microphone Recording")
+    st.caption("Click **START**, allow mic access, speak, then click **STOP** and save.")
 
     if not WEBRTC_AVAILABLE:
-        st.warning(
-            "⚠️ streamlit-webrtc not installed. Live recording disabled. Please install: pip install streamlit-webrtc"
-        )
+        st.warning("⚠️ `streamlit-webrtc` not available. Install it: `pip install streamlit-webrtc av`")
         ctx = None
     else:
         ctx = webrtc_streamer(
@@ -408,285 +180,273 @@ def show_main_app():
             async_processing=True,
         )
 
-    # Live recording controls
     col1, col2, col3 = st.columns(3)
-
     with col1:
-        if (
-            ctx
-            and ctx.audio_processor
-            and st.button("💾 Save Live Recording", key="save_live_recording")
-        ):
-            samples = (
-                np.concatenate(ctx.audio_processor.collected_int16)
-                if ctx.audio_processor.collected_int16
-                else None
-            )
-            if samples is not None and len(samples) > 0:
+        save_btn = st.button("💾 Save Live Recording", key="save_live")
+        if save_btn and ctx and ctx.audio_processor:
+            chunks = ctx.audio_processor.collected_int16
+            if chunks:
+                samples = np.concatenate(chunks)
                 ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-                wav_path = f"live_recording_{ts}.wav"
-                sf.write(
-                    wav_path, samples.astype(np.int16), SAMPLE_RATE, subtype="PCM_16"
-                )
+                wav_path = f"live_{ts}.wav"
+                sf.write(wav_path, samples, SAMPLE_RATE, subtype="PCM_16")
                 st.session_state.live_audio_path = wav_path
-                st.success(f"Saved: {wav_path}")
+                st.success(f"Saved temp: `{wav_path}`")
             else:
-                st.warning("No audio captured yet.")
+                st.warning("No audio captured. Start recording first.")
 
     with col2:
-        if st.button("📝 Manual Transcription", key="manual_transcription"):
-            transcribed_text = st.text_area(
-                "Enter transcription:", height=100, key="manual_transcript"
-            )
-            if transcribed_text:
-                st.session_state.transcribed_text = transcribed_text
-
-    with col3:
-        if st.button("🧹 Clear Recording", key="clear_recording"):
+        if st.button("🧹 Clear", key="clear_live"):
             if ctx and ctx.audio_processor:
                 ctx.audio_processor.collected_int16 = []
-                ctx.audio_processor.final_text = ""
             st.session_state.live_audio_path = None
             st.rerun()
 
+    with col3:
+        lp = st.session_state.live_audio_path
+        if lp and os.path.exists(lp):
+            with open(lp, "rb") as f:
+                st.download_button(
+                    "⬇️ Download WAV",
+                    data=f,
+                    file_name=os.path.basename(lp),
+                    mime="audio/wav",
+                    key="dl_live",
+                )
+
     st.divider()
 
-    # Section B: Browser Recording
-    st.header("B) Browser Recording")
-    st.caption("Record audio directly in your browser and download")
+    # ── Section B: Browser Recorder ───────────────────────────────────────────
+    st.header("B) Browser Audio Recorder")
+    st.caption("Record in-browser → Download the WAV → Upload it in section C below.")
 
-    # HTML5 Audio Recorder
     rec_html = """
-    <div style="background-color:#f7f7f7;padding:16px;border-radius:10px;">
-      <h4>🎙️ Audio Recorder</h4>
-      <button id="startBtn" onclick="startRecording()" style="padding:8px 14px;border:none;border-radius:6px;background:#4CAF50;color:white;">Start Recording</button>
-      <button id="stopBtn" onclick="stopRecording()" style="padding:8px 14px;border:none;border-radius:6px;background:#f44336;color:white;" disabled>Stop Recording</button>
-      <button id="playBtn" onclick="playRecording()" style="padding:8px 14px;border:none;border-radius:6px;background:#2196F3;color:white;" disabled>Play</button>
-      <button id="downloadBtn" onclick="downloadRecording()" style="padding:8px 14px;border:none;border-radius:6px;background:#FF9800;color:white;" disabled>Download</button>
-      <div id="status" style="margin-top:8px;">Ready to record</div>
-      <audio id="audioPlayback" controls style="margin-top:10px;display:none;"></audio>
+    <div style="background:#eef3ff;padding:18px;border-radius:12px;border:1px solid #b3c6ff;font-family:sans-serif;">
+      <strong style="font-size:15px;">🎙️ Browser Recorder</strong>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        <button id="startBtn" onclick="startRec()"
+          style="padding:8px 20px;border:none;border-radius:8px;background:#22c55e;color:#fff;font-size:14px;cursor:pointer;font-weight:600;">
+          ▶ Start
+        </button>
+        <button id="stopBtn" onclick="stopRec()" disabled
+          style="padding:8px 20px;border:none;border-radius:8px;background:#ef4444;color:#fff;font-size:14px;cursor:pointer;font-weight:600;">
+          ⏹ Stop
+        </button>
+        <button id="playBtn" onclick="playRec()" disabled
+          style="padding:8px 20px;border:none;border-radius:8px;background:#3b82f6;color:#fff;font-size:14px;cursor:pointer;font-weight:600;">
+          ▶ Play
+        </button>
+        <button id="dlBtn" onclick="downloadRec()" disabled
+          style="padding:8px 20px;border:none;border-radius:8px;background:#f97316;color:#fff;font-size:14px;cursor:pointer;font-weight:600;">
+          ⬇ Download WAV
+        </button>
+      </div>
+      <div id="status" style="margin-top:10px;font-size:13px;color:#444;">Ready.</div>
+      <audio id="player" controls style="margin-top:12px;display:none;width:100%;"></audio>
     </div>
     <script>
-    let mediaRecorder; let audioChunks=[]; let recordedBlob; let wavBlob; let wavUrl;
-    async function startRecording(){
+    let mr,chunks=[],wavBlob,wavUrl;
+    async function startRec(){
       try{
-        const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-        mediaRecorder=new MediaRecorder(stream);
-        audioChunks=[]; recordedBlob=null; wavBlob=null; 
-        if(wavUrl){ URL.revokeObjectURL(wavUrl); wavUrl=null; }
-        mediaRecorder.ondataavailable=(e)=>{audioChunks.push(e.data)};
-        mediaRecorder.onstop=async()=>{
-          recordedBlob=new Blob(audioChunks,{type:'audio/webm'});
-          document.getElementById('status').innerHTML='Converting to WAV…';
+        const s=await navigator.mediaDevices.getUserMedia({audio:true});
+        mr=new MediaRecorder(s); chunks=[];
+        if(wavUrl){URL.revokeObjectURL(wavUrl);wavUrl=null;}
+        mr.ondataavailable=e=>chunks.push(e.data);
+        mr.onstop=async()=>{
+          const raw=new Blob(chunks,{type:'audio/webm'});
+          document.getElementById('status').textContent='Converting…';
           try{
-            wavBlob = await convertBlobToWav(recordedBlob, 16000);
-            wavUrl = URL.createObjectURL(wavBlob);
-            const audio=document.getElementById('audioPlayback');
-            audio.src=wavUrl; audio.style.display='block';
-            document.getElementById('playBtn').disabled=false;
-            document.getElementById('downloadBtn').disabled=false;
-            document.getElementById('status').innerHTML='Recording complete. Download and upload below.';
-          }catch(err){
-            document.getElementById('status').innerHTML='Conversion failed: '+err.message;
-          }
+            wavBlob=await toWav(raw,16000);
+            wavUrl=URL.createObjectURL(wavBlob);
+            const p=document.getElementById('player');
+            p.src=wavUrl; p.style.display='block';
+            ['playBtn','dlBtn'].forEach(id=>document.getElementById(id).disabled=false);
+            document.getElementById('status').textContent='✅ Ready — download then upload below.';
+          }catch(e){document.getElementById('status').textContent='Error: '+e.message;}
         };
-        mediaRecorder.start();
+        mr.start();
         document.getElementById('startBtn').disabled=true;
         document.getElementById('stopBtn').disabled=false;
-        document.getElementById('status').innerHTML='🔴 Recording…';
-      }catch(err){ document.getElementById('status').innerHTML='Mic error: '+err.message; }
+        document.getElementById('status').textContent='🔴 Recording…';
+      }catch(e){document.getElementById('status').textContent='Mic error: '+e.message;}
     }
-    function stopRecording(){ 
-      if(mediaRecorder && mediaRecorder.state==='recording'){ 
-        mediaRecorder.stop(); 
-        mediaRecorder.stream.getTracks().forEach(t=>t.stop()); 
-        document.getElementById('startBtn').disabled=false; 
-        document.getElementById('stopBtn').disabled=true; 
-      } 
-    }
-    function playRecording(){ document.getElementById('audioPlayback').play(); }
-    function downloadRecording(){ 
-      if(!wavBlob)return; 
-      const url=wavUrl||URL.createObjectURL(wavBlob); 
-      const a=document.createElement('a'); 
-      a.style.display='none'; 
-      a.href=url; 
-      a.download='recorded_audio.wav'; 
-      document.body.appendChild(a); 
-      a.click(); 
-      document.getElementById('status').innerHTML='Downloaded. Upload the file below.'; 
-    }
-    
-    async function convertBlobToWav(blob, targetSampleRate){
-      const arrayBuf = await blob.arrayBuffer();
-      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const decoded = await audioCtx.decodeAudioData(arrayBuf.slice(0));
-      const numChannels = 1;
-      const duration = decoded.duration;
-      const offlineCtx = new OfflineAudioContext(numChannels, Math.ceil(targetSampleRate * duration), targetSampleRate);
-      const src = offlineCtx.createBufferSource();
-      const monoBuffer = offlineCtx.createBuffer(1, decoded.length, decoded.sampleRate);
-      const tmp = new Float32Array(decoded.length);
-      for(let ch=0; ch<decoded.numberOfChannels; ch++){
-        const data = decoded.getChannelData(ch);
-        for(let i=0;i<data.length;i++){ tmp[i] = (tmp[i]||0) + data[i]/decoded.numberOfChannels; }
+    function stopRec(){
+      if(mr&&mr.state==='recording'){
+        mr.stop(); mr.stream.getTracks().forEach(t=>t.stop());
+        document.getElementById('startBtn').disabled=false;
+        document.getElementById('stopBtn').disabled=true;
       }
-      monoBuffer.copyToChannel(tmp, 0);
-      src.buffer = monoBuffer;
-      src.connect(offlineCtx.destination);
-      src.start(0);
-      const rendered = await offlineCtx.startRendering();
-      const samples = rendered.getChannelData(0);
-      const wavBuffer = encodeWav(samples, targetSampleRate);
-      return new Blob([wavBuffer], {type:'audio/wav'});
     }
-    
-    function encodeWav(samples, sampleRate){
-      const bytesPerSample = 2;
-      const blockAlign = 1 * bytesPerSample;
-      const buffer = new ArrayBuffer(44 + samples.length * bytesPerSample);
-      const view = new DataView(buffer);
-      writeString(view, 0, 'RIFF');
-      view.setUint32(4, 36 + samples.length * bytesPerSample, true);
-      writeString(view, 8, 'WAVE');
-      writeString(view, 12, 'fmt ');
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true);
-      view.setUint16(22, 1, true);
-      view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * blockAlign, true);
-      view.setUint16(32, blockAlign, true);
-      view.setUint16(34, 8 * bytesPerSample, true);
-      writeString(view, 36, 'data');
-      view.setUint32(40, samples.length * bytesPerSample, true);
-      let offset = 44;
-      for (let i = 0; i < samples.length; i++, offset += 2) {
-        let s = Math.max(-1, Math.min(1, samples[i]));
-        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    function playRec(){document.getElementById('player').play();}
+    function downloadRec(){
+      if(!wavBlob)return;
+      const a=document.createElement('a');a.href=wavUrl;a.download='recorded_audio.wav';
+      document.body.appendChild(a);a.click();document.body.removeChild(a);
+      document.getElementById('status').textContent='Downloaded ✅ — now upload below.';
+    }
+    async function toWav(blob,sr){
+      const ab=await blob.arrayBuffer();
+      const ac=new(window.AudioContext||window.webkitAudioContext)();
+      const dec=await ac.decodeAudioData(ab.slice(0));
+      const oc=new OfflineAudioContext(1,Math.ceil(sr*dec.duration),sr);
+      const src=oc.createBufferSource();
+      const mb=oc.createBuffer(1,dec.length,dec.sampleRate);
+      const tmp=new Float32Array(dec.length);
+      for(let c=0;c<dec.numberOfChannels;c++){
+        const d=dec.getChannelData(c);
+        for(let i=0;i<d.length;i++)tmp[i]=(tmp[i]||0)+d[i]/dec.numberOfChannels;
       }
-      return view;
+      mb.copyToChannel(tmp,0);src.buffer=mb;src.connect(oc.destination);src.start(0);
+      const r=await oc.startRendering();
+      return new Blob([encWav(r.getChannelData(0),sr)],{type:'audio/wav'});
     }
-    function writeString(view, offset, string){ 
-      for (let i = 0; i < string.length; i++) { 
-        view.setUint8(offset + i, string.charCodeAt(i)); 
-      } 
+    function encWav(s,sr){
+      const b=new ArrayBuffer(44+s.length*2),v=new DataView(b);
+      const w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));};
+      w(0,'RIFF');v.setUint32(4,36+s.length*2,true);w(8,'WAVE');
+      w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+      v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+      w(36,'data');v.setUint32(40,s.length*2,true);
+      let o=44;for(let i=0;i<s.length;i++,o+=2){
+        const x=Math.max(-1,Math.min(1,s[i]));v.setInt16(o,x<0?x*0x8000:x*0x7FFF,true);
+      }
+      return v;
     }
     </script>
     """
-
-    st.components.v1.html(rec_html, height=220)
+    st.components.v1.html(rec_html, height=230)
 
     st.divider()
 
-    # Section C: File Upload
+    # ── Section C: File Upload ─────────────────────────────────────────────────
     st.header("C) Upload Audio File")
-
     uploaded_file = st.file_uploader(
-        "Choose an audio file",
+        "Choose an audio file (WAV, MP3, M4A, FLAC, WebM, OGG)",
         type=["wav", "mp3", "m4a", "flac", "webm", "ogg"],
-        help="Upload your recorded recipe audio",
     )
-
     if uploaded_file:
-        # Validate file
-        is_valid, error_msg = validate_audio_file(uploaded_file)
-
+        is_valid, err = validate_audio_file(uploaded_file)
         if not is_valid:
-            st.error(error_msg)
+            st.error(err)
         else:
-            st.success(f"✅ File uploaded: {uploaded_file.name}")
-            st.info(f"📁 Size: {format_file_size(uploaded_file.size)}")
+            st.success(f"✅ **{uploaded_file.name}** — {format_file_size(uploaded_file.size)}")
 
     st.divider()
 
-    # Section D: Transcription Editor
-    st.header("D) Transcription")
-
+    # ── Section D: Transcription ───────────────────────────────────────────────
+    st.header("D) Telugu Transcription")
     transcribed_text = st.text_area(
-        "Enter or edit the transcribed text:",
-        value=st.session_state.get("transcribed_text", ""),
-        height=150,
-        placeholder="Type the Telugu transcription here...",
+        "Type or paste the Telugu transcription:",
+        value=st.session_state.transcribed_text,
+        height=160,
+        placeholder="ఇక్కడ తెలుగు రాయండి… (Type Telugu recipe narration here)",
     )
-
     st.session_state.transcribed_text = transcribed_text
 
-    # Section E: Submit
-    st.header("E) Submit to Swecha Corpus")
+    st.divider()
 
-    if st.button("🚀 Submit Recording", type="primary"):
-        # Validate form data
-        is_valid, error_msg = validate_form_data(
-            recipe_name, contributor_name, transcribed_text
-        )
+    # ── Section E: Save ────────────────────────────────────────────────────────
+    st.header("E) Save Recording")
 
-        if not is_valid:
-            st.error(error_msg)
+    recipe_name      = st.session_state.get("main_recipe_name", "").strip()
+    contributor_name = st.session_state.get("main_contributor_name", "").strip()
+    recipe_instructions = st.session_state.get("main_recipe_instructions", "")
+
+    missing = []
+    if not recipe_name:
+        missing.append("Recipe Name")
+    if not contributor_name:
+        missing.append("Your Name")
+    if not transcribed_text.strip():
+        missing.append("Transcription")
+
+    audio_ready = bool(
+        uploaded_file or
+        (st.session_state.live_audio_path and os.path.exists(st.session_state.live_audio_path))
+    )
+    if not audio_ready:
+        missing.append("Audio (record or upload)")
+
+    if missing:
+        st.info(f"Still needed: **{', '.join(missing)}**")
+
+    if st.button("💾 Save Recording to Disk", type="primary", disabled=bool(missing)):
+        # Determine audio source
+        if uploaded_file:
+            audio_path  = save_uploaded_file(uploaded_file)
+            audio_src   = "uploaded"
         else:
-            # Determine audio file to upload
-            audio_file_path = None
+            audio_path  = st.session_state.live_audio_path
+            audio_src   = "live_recording"
 
-            if uploaded_file:
-                # Save uploaded file temporarily
-                audio_file_path = save_uploaded_file(uploaded_file)
-            elif st.session_state.get("live_audio_path") and os.path.exists(
-                st.session_state.live_audio_path
-            ):
-                audio_file_path = st.session_state.live_audio_path
+        with st.spinner("Saving…"):
+            ok, result = save_recording_locally(
+                audio_path=audio_path,
+                recipe_name=recipe_name,
+                contributor_name=contributor_name,
+                transcribed_text=transcribed_text,
+                recipe_instructions=recipe_instructions,
+                audio_source=audio_src,
+            )
 
-            if not audio_file_path:
-                st.error(
-                    "No audio file available. Please record or upload audio first."
-                )
-            else:
-                # Prepare metadata
-                metadata = {
-                    "recipe_name": recipe_name,
-                    "contributor_name": contributor_name,
-                    "transcribed_text": transcribed_text,
-                    "recipe_instructions": recipe_instructions,
-                    "timestamp": datetime.now().isoformat(),
-                    "audio_source": "uploaded" if uploaded_file else "live_recording",
-                }
+        if ok:
+            st.success(f"🎉 Saved! Audio → `{result}`")
+            st.success(f"📄 Metadata JSON saved alongside it.")
+            # reset
+            st.session_state.transcribed_text = ""
+            st.session_state.live_audio_path  = None
+            st.balloons()
+        else:
+            st.error(f"❌ Save failed: {result}")
 
-                # Upload to API
-                with st.spinner("Uploading to Swecha Corpus..."):
-                    success, message = upload_audio_file(audio_file_path, metadata)
+    # ── Browse saved recordings ────────────────────────────────────────────────
+    st.divider()
+    st.header("📂 Saved Recordings")
 
-                if success:
-                    st.success(f"🎉 {message}")
+    saved_jsons = sorted(OUTPUT_DIR.glob("*.json"), reverse=True)
+    if not saved_jsons:
+        st.info("No recordings saved yet. Record something above!")
+    else:
+        for jf in saved_jsons:
+            try:
+                d = json.loads(jf.read_text(encoding="utf-8"))
+                audio_file = Path(d.get("audio_file", ""))
+                with st.expander(
+                    f"🎙️ {d.get('recipe_name','Unnamed')} — {d.get('contributor_name','Unknown')} "
+                    f"({d.get('timestamp','')[:10]})"
+                ):
+                    st.markdown(f"**Transcription:** {d.get('transcribed_text','—')}")
+                    if d.get("recipe_instructions"):
+                        st.markdown(f"**Instructions:** {d.get('recipe_instructions')}")
+                    st.caption(f"Source: {d.get('audio_source')} | Language: {d.get('language')}")
+                    if audio_file.exists():
+                        with open(audio_file, "rb") as af:
+                            st.audio(af.read(), format="audio/wav")
+                        with open(audio_file, "rb") as af:
+                            st.download_button(
+                                f"⬇️ Download {audio_file.name}",
+                                data=af,
+                                file_name=audio_file.name,
+                                mime="audio/wav",
+                                key=f"dl_{jf.stem}",
+                            )
+                    else:
+                        st.warning("Audio file not found on disk.")
+            except Exception as e:
+                st.warning(f"Could not read {jf.name}: {e}")
 
-                    # Clear form
-                    st.session_state.transcribed_text = ""
-                    if st.session_state.get("live_audio_path"):
-                        cleanup_temp_file(st.session_state.live_audio_path)
-                        st.session_state.live_audio_path = None
 
-                    st.balloons()
-                else:
-                    st.error(f"❌ Upload failed: {message}")
-
-                # Clean up temp file if uploaded
-                if uploaded_file and audio_file_path:
-                    cleanup_temp_file(audio_file_path)
-
+# ─── Entry point ──────────────────────────────────────────────────────────────
 
 def main():
-    """Main application entry point."""
-    # Set page config first
-    st.set_page_config(page_title=PAGE_TITLE, page_icon=PAGE_ICON, layout=LAYOUT)
-    
-    # Initialize session state
-    initialize_session_state()
-    
-    # Get API client from session state
-    api_client: SwechaAPIClient = st.session_state.api_client
-    
-    # Check authentication status
-    if not st.session_state.authenticated:
-        show_auth_pages()
-    else:
-        show_main_app()
+    st.set_page_config(
+        page_title=PAGE_TITLE,
+        page_icon=PAGE_ICON,
+        layout="wide",
+    )
+    init_state()
+    render_sidebar()
+    show_main_app()
 
 
 if __name__ == "__main__":

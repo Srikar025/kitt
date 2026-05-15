@@ -123,46 +123,15 @@ def validate_form_data(
 
 
 def initialize_session_state():
-    """Initialize session state variables."""
-    if "authenticated" not in st.session_state:
-        st.session_state.authenticated = False
-
-    if "user_profile" not in st.session_state:
-        st.session_state.user_profile = None
-
-    if "transcribed_text" not in st.session_state:
-        st.session_state.transcribed_text = ""
-
-    if "live_text" not in st.session_state:
-        st.session_state.live_text = ""
-
-    if "live_partial" not in st.session_state:
-        st.session_state.live_partial = ""
-
-    if "live_audio_path" not in st.session_state:
-        st.session_state.live_audio_path = None
-
-    if "api_client" not in st.session_state:
-        from utils.api_client import SwechaAPIClient
-
-        api_client = SwechaAPIClient()
-
-        # Check if API server is available
-        is_healthy, health_message = api_client.check_health()
-
-        if not is_healthy:
-            st.error("❌ Cannot connect to Swecha API server")
-            st.error(f"📍 Server: {api_client.base_url}")
-            st.error(f"🔍 Error: {health_message}")
-            st.markdown("---")
-            st.markdown("### 🔧 **Required Actions:**")
-            st.markdown("1. **Verify API URL** in your configuration")
-            st.markdown("2. **Check internet connection**")
-            st.markdown("3. **Ensure Swecha API server is running**")
-            st.markdown("4. **Contact system administrator** if problem persists")
-            st.stop()  # Stop execution if API is not available
-        else:
-            st.success(f"✅ Connected to Swecha API: {health_message}")
-
-        st.session_state.api_client = api_client
-        st.session_state.api_health_checked = True
+    """Initialize session state variables (kept for backward compatibility)."""
+    defaults = {
+        "transcribed_text": "",
+        "live_text": "",
+        "live_partial": "",
+        "live_audio_path": None,
+        "api_client": None,
+        "api_available": False,
+    }
+    for key, val in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = val
